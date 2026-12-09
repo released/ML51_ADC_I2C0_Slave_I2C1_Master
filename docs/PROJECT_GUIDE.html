@@ -1,0 +1,745 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="source-sha256" content="651891357290f5cfdc519a808825418b70909666e8a7f9fb720e20517a82218a"><title>ML51 ADC DMA 與雙 I2C 操作指南</title><style>
+    body{font-family:'Microsoft JhengHei',sans-serif;color:#152f40;line-height:1.65;margin:32px auto;padding:0 24px;max-width:1000px}
+    h1{font-size:28px}h2{font-size:21px;margin-top:26px;border-bottom:1px solid #bdd0da;padding-bottom:5px}
+    table{border-collapse:collapse;width:100%;font-size:14px}th,td{border:1px solid #bdd0da;padding:7px 9px;text-align:left;vertical-align:top}
+    th{background:#edf4f8}a{color:#145d87}code{font-family:Consolas,monospace;font-size:.92em;overflow-wrap:anywhere}
+    .flowchart{margin:18px 0}.flowchart svg{display:block;width:100%;height:auto}li{margin:4px 0}
+    @media print{@page{size:A4 portrait;margin:14mm}body{margin:0;padding:0;max-width:none;font-size:10.5pt;line-height:1.55}
+    h1{font-size:20pt}h2{font-size:14pt;break-after:avoid-page;page-break-after:avoid}
+    h3{break-after:avoid-page;page-break-after:avoid}
+    table{font-size:9pt}th,td{padding:5px 6px}tr,.flowchart,pre{break-inside:avoid-page;page-break-inside:avoid}
+    .flowchart{break-before:avoid-page;page-break-before:avoid}.flowchart svg{max-height:225mm}p,li{orphans:2;widows:2}}
+    </style></head><body><h1 id="ml51-adc-dma-與雙-i2c-操作指南">ML51 ADC DMA 與雙 I2C 操作指南</h1>
+<p><a href="../README.md">繁體中文 README</a> | <a href="../README.en.md">English README</a></p>
+<h2 id="功能與資料流">功能與資料流</h2>
+<p>ML51EC0AE TSSOP28 使用兩組獨立的 I2C 與 ADC 電壓監測。I2C0 是 raw echo slave；EVB 的 I2C1 範例透過 UART 指令啟動。ADC 使用內建 DMA 連續掃描，再依 band-gap 校正碼估算 MCU VDD。I2C0 的要求不會自動轉送到 I2C1。</p>
+<figure class="flowchart"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Flowchart" viewBox="0 0 960 366"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#47657b"/></marker></defs><path d="M 296 61.0 L 340 61.0" stroke="#47657b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/><path d="M 620 61.0 L 664 61.0" stroke="#47657b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/><path d="M 296 183.0 L 340 183.0" stroke="#47657b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/><path d="M 620 183.0 L 664 183.0" stroke="#47657b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/><path d="M 296 305.0 L 340 305.0" stroke="#47657b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/><path d="M 620 305.0 L 664 305.0" stroke="#47657b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/><rect x="16" y="16.0" width="280" height="90" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="156.0" y="68.0" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">Pico Master</text><rect x="340" y="16.0" width="280" height="90" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="480.0" y="68.0" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">ML51 I2C0 Slave / 0x50</text><rect x="664" y="16.0" width="280" height="90" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="804.0" y="68.0" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">RX commit / echo response</text><rect x="16" y="138.0" width="280" height="90" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="156.0" y="177.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">UART0 one key / one</text><text x="156.0" y="202.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">packet</text><rect x="340" y="138.0" width="280" height="90" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="480.0" y="190.0" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">ML51 I2C1 / packet + ISR</text><rect x="664" y="138.0" width="280" height="90" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="804.0" y="190.0" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">Pico Slave / 0x42</text><rect x="16" y="260.0" width="280" height="90" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="156.0" y="299.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">Continuous foreground</text><text x="156.0" y="324.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">scan</text><rect x="340" y="260.0" width="280" height="90" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="480.0" y="299.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">Band-gap + channels / ADC</text><text x="480.0" y="324.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">DMA</text><rect x="664" y="260.0" width="280" height="90" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="804.0" y="312.0" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">mV / filter / snapshot</text></svg></figure><p>三條資料路徑分別為 I2C0 raw echo、EVB 的 I2C1 UART 範例，以及 ADC 取樣與電壓快照。兩條 I2C 可以分開接線與測試；ADC 不變更 I2C0 的 raw protocol。</p>
+<h2 id="接線與啟動">接線與啟動</h2>
+<p><strong>ML51PC EVB 必須將 VREF 實際接到 MCU VDD。</strong> 本範例停用內部 VREF 輸出，使用外部參考。下表 pin 編號為 ML51EC0AE TSSOP28 的封裝腳位。</p>
+<table>
+<thead>
+<tr>
+<th>訊號</th>
+<th>ML51 port</th>
+<th>TSSOP28 pin</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>I2C0 SCL / SDA</td>
+<td>P4.1 / P4.0</td>
+<td>27 / 28</td>
+</tr>
+<tr>
+<td>I2C1 SCL / SDA</td>
+<td>P1.4 / P1.5</td>
+<td>1 / 2</td>
+</tr>
+<tr>
+<td>EVB UART0 LOG／console TXD / RXD</td>
+<td>P3.1 / P3.0</td>
+<td>9 / 10</td>
+</tr>
+<tr>
+<td>ADC_CH0</td>
+<td>P2.5</td>
+<td>12</td>
+</tr>
+<tr>
+<td>ADC_CH1</td>
+<td>P2.4</td>
+<td>13</td>
+</tr>
+<tr>
+<td>ADC_CH2</td>
+<td>P2.3</td>
+<td>14</td>
+</tr>
+<tr>
+<td>ADC_CH3</td>
+<td>P2.2</td>
+<td>15</td>
+</tr>
+<tr>
+<td>ADC_CH4</td>
+<td>P2.1</td>
+<td>16</td>
+</tr>
+<tr>
+<td>ADC_CH5</td>
+<td>P2.0</td>
+<td>17</td>
+</tr>
+<tr>
+<td>Custom ADC_CH6</td>
+<td>P3.1</td>
+<td>9</td>
+</tr>
+<tr>
+<td>ADC_CH7</td>
+<td>P3.2</td>
+<td>8</td>
+</tr>
+<tr>
+<td>VREF，直接接 MCU VDD</td>
+<td>VREF</td>
+<td>11</td>
+</tr>
+</tbody>
+</table>
+<ol>
+<li>使用相容的 3.3 V 邏輯與上拉，兩端共地。5 V 匯流排使用適當的雙向電位轉換。</li>
+<li>SCL 對 SCL、SDA 對 SDA；Pico 端依工具的合法 controller／pin 配對設定。</li>
+<li>使用 Keil C51／uVision 開啟 <code>SampleCode/Template/Project/KEIL/Project_temp.uvproj</code>，選擇 <code>ML51_ADC_I2C_Demo</code>，執行 <strong>Project → Rebuild all target files</strong>。</li>
+<li>建置結果為 <code>SampleCode/Template/Project/KEIL/Output/ML51_ADC_I2C_Demo.hex</code>／<code>.bin</code>。燒錄依實際 Nu-Link／板子設定執行。</li>
+<li>EVB 的 UART0 設為 115200 8N1，開機顯示角色、腳位與指令。P3.2 僅作 ADC CH7，不輸出 heartbeat。</li>
+</ol>
+<p>程式使用 24 MHz HIRC、32 KB Flash 與 2 KB XRAM 配置。建置入口不會自動燒錄或連線到板子。</p>
+<p>既有 After Build hook 透過 Keil C51 的 <code>NULink/Hex2Bin.exe</code>，由 HEX 產生 BIN。</p>
+<h2 id="evb-與-custom-編譯模式">EVB 與 Custom 編譯模式</h2>
+<table>
+<thead>
+<tr>
+<th>共用 Keil target</th>
+<th>Header Define</th>
+<th>行為</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ML51_ADC_I2C_Demo</code></td>
+<td><code>DEMO_ADC8_ENABLE=0</code></td>
+<td>7 路 ADC（CH0～5、7）與 UART／printf</td>
+</tr>
+<tr>
+<td><code>ML51_ADC_I2C_Demo</code></td>
+<td><code>DEMO_ADC8_ENABLE=1</code></td>
+<td>8 路 ADC（CH0～7），UART／printf 編譯排除</td>
+</tr>
+</tbody>
+</table>
+<p>專案只有一個 target。直接修改 <code>i2c_demo_config.h</code> 的 <code>DEMO_ADC8_ENABLE</code> 後重新建置；Keil 不另外覆寫此設定，兩種模式都產生相同路徑的 <code>ML51_ADC_I2C_Demo.hex</code>／<code>.bin</code>。</p>
+<p>Custom 模式保留 I2C API 與 I2C0 raw echo，沒有 UART 觸發的 I2C1 指令。ADC 結果可在暫停的 debugger 中查看 <code>g_AdcMonitor</code>，或由同一前景迴圈呼叫 <code>ADC_Monitor_GetSnapshot()</code>。</p>
+<h2 id="i2c0由-pico-發起四個範例">I2C0：由 Pico 發起四個範例</h2>
+<p>Pico 設為 Master、100 kHz、7-bit address <code>0x50</code>，不加 register／count／PEC。</p>
+<table>
+<thead>
+<tr>
+<th>次序</th>
+<th>操作</th>
+<th>TX／讀取長度</th>
+<th>預期結果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Master Write</td>
+<td><code>11 22</code></td>
+<td>提交短回應</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Master Read</td>
+<td>2 bytes</td>
+<td><code>11 22</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Master Write</td>
+<td><code>30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F</code></td>
+<td>提交長回應</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Master Read</td>
+<td>16 bytes</td>
+<td><code>30..3F</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>開機的預設回應是 <code>A0..AF</code>，因此尚未 write 時也能獨立 read 2／16 bytes。</li>
+<li>每次 read 從 byte 0 重新開始，超過回應長度的部分是 <code>FF</code>。</li>
+<li>ISR 在 STOP／接收 repeated START 時切換 buffer，下一次 read 不需等待 UART 或主迴圈。</li>
+<li>接收上限為 32 bytes；第 33 byte NACK，溢位／中斷的 write 保留原回應。</li>
+<li>空 write 不改變回應。UART 診斷事件可以合併，不能當成逐筆交易 trace。</li>
+</ul>
+<p>2026-12-09 的 MCU UART 已記錄 2／4-byte write、9／16-byte echo，以及 write 8／read 9 時最後補 <code>FF</code>。資料節錄見 <a href="../README.md#i2c0-%E6%B8%AC%E8%A9%A6%E7%B4%80%E9%8C%84">README：I2C0 測試紀錄</a>。</p>
+<h2 id="i2c1由-ml51-發起四個範例">I2C1：由 ML51 發起四個範例</h2>
+<p>此節適用 EVB 設定。Pico 設為 Slave、7-bit address <code>0x42</code>。每按一次 UART ASCII <code>1</code>～<code>4</code>，只提交一筆交易，等待結果後再按下一次。</p>
+<p>實測使用 Pico I2C1 Slave（FW <code>1.0.31</code>），SDA=GP18 接 ML51 P1.5，SCL=GP19 接 ML51 P1.4；VCOM GP16 TX／GP17 RX 分別接 ML51 P3.0 RX／P3.1 TX。</p>
+<table>
+<thead>
+<tr>
+<th>UART</th>
+<th>ML51 操作</th>
+<th>Pico 準備／查看</th>
+<th>資料</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>1</code></td>
+<td>Write reg <code>30</code>，4-byte payload</td>
+<td>Slave Get RX</td>
+<td><code>11 22 33 counter</code></td>
+</tr>
+<tr>
+<td><code>2</code></td>
+<td>Query reg <code>40</code>，read reg <code>41</code></td>
+<td>先 Slave Set TX 完整 frame</td>
+<td>4-byte payload，8-byte frame</td>
+</tr>
+<tr>
+<td><code>3</code></td>
+<td>Write reg <code>50</code>，8-byte payload</td>
+<td>Slave Get RX</td>
+<td><code>08 09 0A 0B 0C 0D 0E counter</code></td>
+</tr>
+<tr>
+<td><code>4</code></td>
+<td>Query reg <code>60</code>，read reg <code>61</code></td>
+<td>先 Slave Set TX 完整 frame</td>
+<td>16-byte payload，20-byte frame</td>
+</tr>
+</tbody>
+</table>
+<p>封包行為參考 <a href="https://github.com/released/Sample_Project_RH850_S1_RIIC_I2C_Master">RH850 master 範例</a>，由 ML51 的非阻塞 I2C1 中斷傳輸執行。兩個 write 命令各有獨立 counter，從 <code>00</code> 開始，每次嘗試提交後遞增。</p>
+<ul>
+<li>交易進行中再按命令鍵回報 <code>IN_USE</code>，不排隊、不取消當前交易，也不定時執行。</li>
+<li>成功或失敗後都需再次按鍵／API 提交；開機與 recovery 都不自動重送資料交易。</li>
+<li><code>d42</code> 在無進行中交易時設定另一個 7-bit device address，範圍 <code>08..77</code>。</li>
+<li><code>?</code> 顯示選單。開機不會自動對外發起交易。</li>
+<li><code>OK</code> 表示傳輸與已啟用的封包檢查通過；payload 不另做固定圖樣比對。</li>
+<li>Pico VCOM bridge 可用 GP16 TX／GP17 RX，分別接 ML51 P3.0 RX／P3.1 TX。</li>
+<li><code>r</code> 要求 master recovery，封包進行中會拒絕；<code>s</code> 釋放 slave、丟棄未完成交易並等待空閒。</li>
+</ul>
+<h3 id="封包與-pico-回應準備">封包與 Pico 回應準備</h3>
+<pre><code class="language-text">Write TX: 5A reg|W len data... cs A5
+Read TX : 5A reg|W 00 cs A5
+Read RX : reg|R len data... cs A5
+cs = sum(reg + len + data...) &amp; FF
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>UART</th>
+<th>首次 Master TX</th>
+<th>Pico Slave Set TX 範例</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>1</code></td>
+<td><code>5A 30 04 11 22 33 00 9A A5</code></td>
+<td>無</td>
+</tr>
+<tr>
+<td><code>2</code></td>
+<td><code>5A 40 00 40 A5</code></td>
+<td><code>41 04 00 01 02 03 4B A5</code></td>
+</tr>
+<tr>
+<td><code>3</code></td>
+<td><code>5A 50 08 08 09 0A 0B 0C 0D 0E 00 A5 A5</code></td>
+<td>無</td>
+</tr>
+<tr>
+<td><code>4</code></td>
+<td><code>5A 60 00 60 A5</code></td>
+<td><code>61 10 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F E9 A5</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Read 順序為 query write、STOP 完成、nominal 1 tick 延遲、新 START/read。Raw <code>WriteRead</code> 才使用 repeated START。</li>
+<li>每次 read 都須有完整回應；一次性 TX FIFO 在下一次 read 前需重新 Slave Set TX。</li>
+<li>RX 驗證預期的 <code>reg|1</code>、長度與尾碼。<code>I2C_MASTER_RX_CHECKSUM_ENABLE</code> 在 <code>I2C_master_driver.h</code>，預設 <code>0</code>，設 <code>1</code> 才檢查 RX checksum；TX 一律產生 checksum。</li>
+<li>I2C0 保持原有 raw echo；兩組 port 的範例各自獨立，I2C0 不會解析或轉送這些封包。</li>
+</ul>
+<h3 id="實測紀錄">實測紀錄</h3>
+<ul>
+<li>四個指令共有 41 筆成功交易，MCU TX 與 Pico Monitor RX 的 41 筆內容依序相同；實際 bytes 與各指令結果見 <a href="../README.md#i2c1-%E6%B8%AC%E8%A9%A6%E7%B4%80%E9%8C%84">README：I2C1 測試紀錄</a>。</li>
+<li>本次 RX checksum 檢查關閉。兩筆節錄的回覆 checksum 為 <code>4B</code>／<code>E9</code>，依實際 payload 應為 <code>8C</code>／<code>44</code>；啟用檢查時須更新 Pico 回覆。</li>
+<li>首筆指令 <code>1</code> 曾逾時，後續手動提交成功。</li>
+</ul>
+<p>另一版 Pico Tool 的複驗另比對 17 筆 MCU TX／Pico RX：指令 1／3／4 分別 4／9／4 筆，MCU 均為 OK；沒有指令 2。長回覆 checksum 仍未隨 payload 更新，詳見 <a href="../README.md#i2c1-%E5%8F%A6%E4%B8%80%E7%89%88-pico-tool-%E8%A4%87%E9%A9%97">README 複驗表</a>。</p>
+<h3 id="封包-api">封包 API</h3>
+<p><code>I2C_Master_Transfer()</code> 接受 <code>I2C_MASTER_PACKET_TRANSFER_T</code>，內容包含 7-bit device、偶數 write register、TX pointer／payload length、讀取旗標、nominal 延遲與 RX pointer／frame length。</p>
+<ul>
+<li><code>I2C_Master_SendWriteOnlyPacket(address, reg, payload, length)</code>：payload 0～32 bytes。</li>
+<li><code>I2C_Master_WriteThenReadPacket(address, reg, frame, frame_length)</code>：空 payload 查詢加 nominal 1 tick 延遲，RX frame 4～36 bytes。</li>
+<li>返回 <code>BUSY</code> 表示接受，等待 <code>I2C_Master_Status()</code> 離開 <code>BUSY</code> 才能使用成功結果。RX 需持續有效的 XDATA buffer；descriptor 與 TX 資料在返回後可重用。</li>
+<li>前景呼叫 <code>I2C_Master_Service()</code>；Timer0 每 tick 呼叫一次 <code>I2C_Master_Tick1ms()</code>。兩者已包含 raw driver 的 service／tick，不可重複計時。</li>
+<li>封包進行中，包括讀取延遲期間，不另行提交 raw 交易。封包 TxCount 保留 write phase 已 ACK 的 frame bytes，RxCount 為實收 frame bytes，不含 I2C address byte。</li>
+</ul>
+<h2 id="raw-中斷api-與完成條件">Raw 中斷、API 與完成條件</h2>
+<figure class="flowchart"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Flowchart" viewBox="0 0 1000 784"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#47657b"/></marker></defs><path d="M 500.0 128 L 500.0 176" stroke="#47657b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/><path d="M 500.0 288 L 128.0 336" stroke="#47657b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/><path d="M 128.0 448 L 500.0 496" stroke="#47657b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/><path d="M 500.0 608 L 376.0 656" stroke="#47657b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/><path d="M 500.0 288 L 376.0 336" stroke="#47657b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/><path d="M 376.0 448 L 500.0 496" stroke="#47657b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/><path d="M 500.0 288 L 624.0 336" stroke="#47657b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/><path d="M 500.0 608 L 624.0 656" stroke="#47657b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/><path d="M 500.0 288 L 872.0 336" stroke="#47657b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/><rect x="388.0" y="16" width="224" height="112" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="500.0" y="79.0" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">API submit / copy TX</text><rect x="388.0" y="176" width="224" height="112" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="500.0" y="226.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">I2C1 ISR / transfer</text><text x="500.0" y="251.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">bytes</text><rect x="16.0" y="336" width="224" height="112" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="128.0" y="399.0" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">Request STOP</text><rect x="388.0" y="496" width="224" height="112" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="500.0" y="546.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">Foreground / check</text><text x="500.0" y="571.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">STOP</text><rect x="264.0" y="656" width="224" height="112" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="376.0" y="706.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">STOP clear / result</text><text x="376.0" y="731.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">ready</text><rect x="264.0" y="336" width="224" height="112" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="376.0" y="386.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">NACK or bus error /</text><text x="376.0" y="411.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">STOP</text><rect x="512.0" y="336" width="224" height="112" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="624.0" y="386.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">250 ticks / local</text><text x="624.0" y="411.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">release / unknown</text><rect x="512.0" y="656" width="224" height="112" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="624.0" y="694.0" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">20 STOP ticks /</text><text x="624.0" y="719.0" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">local release /</text><text x="624.0" y="744.0" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">unknown</text><rect x="760.0" y="336" width="224" height="112" rx="10" fill="#edf4f8" stroke="#47657b" stroke-width="2"/><text x="872.0" y="386.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">Arbitration lost /</text><text x="872.0" y="411.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="21" fill="#14334a">no STOP / unknown</text></svg></figure><p>API 返回 <code>BUSY</code> 表示已接受；另一筆要求回傳 <code>IN_USE</code>。I2C1 ISR 移動資料，在 read 最後一個 byte 發出 NACK。前景檢查 STOP 清除後才公布結果。</p>
+<p>上圖為 raw transport。封包 API 在 query write 完成後，另須完成延遲、read 與封包驗證，才公布整筆結果。</p>
+<ul>
+<li><code>I2C1_Master_Write(address, tx, length)</code>：單次 write。</li>
+<li><code>I2C1_Master_Read(address, rx, length)</code>：單次 read。</li>
+<li><code>I2C1_Master_WriteRead(address, tx, tx_length, rx, rx_length)</code>：write 後 repeated START 再 read。</li>
+<li>位址使用未左移的 7-bit 值，每方向長度為 1～37 bytes；I2C0 接收上限仍為 32 bytes。</li>
+<li>TX 會在提交時複製；RX 是呼叫者持有的 XDATA buffer，交易結束前必須保持有效。</li>
+<li>Raw-only 應用可直接使用 <code>I2C1_Master_Service()</code>／<code>Tick1ms()</code> 與 <code>I2C1_Master_Status()</code>；目前範例由封包層統一轉呼叫。</li>
+<li>軟體交易限 250 個 nominal 1 ms ticks，STOP 等待另限 20 ticks；實際時間受 ISR／前景延遲影響。</li>
+<li>I2C0 interrupt 6 與 I2C1 interrupt 24 不做 printf，也不在中斷內等待 STOP。</li>
+</ul>
+<h2 id="txrx-hex-log">TX／RX HEX LOG</h2>
+<p>EVB 透過 UART 顯示 TX／RX 資料，每行 8 bytes，最後一行只保留剩餘 bytes。完整 8 路 ADC 設定排除 UART／printf 與 LOG 快照儲存。</p>
+<table>
+<thead>
+<tr>
+<th>標頭</th>
+<th>完整資料的保存時機</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>I2C1 TX submit</code></td>
+<td>Master 接受提交後保存 TX frame；實際 ACK 數另見交易結果</td>
+</tr>
+<tr>
+<td><code>I2C1 RX complete</code></td>
+<td>收齊預期長度；STOP／checksum 是否成功另看交易結果</td>
+</tr>
+<tr>
+<td><code>I2C0 RX complete</code></td>
+<td>Slave 在 STOP／repeated START 邊界接受完整 write</td>
+</tr>
+<tr>
+<td><code>I2C0 TX complete</code></td>
+<td>Master 結束 read，保存實際送出的 bytes，包含超過 echo 長度時的 <code>FF</code></td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-text">I2C1 TX submit addr7=0x42 bytes=13
+5A 50 08 08 09 0A 0B 0C
+0D 0E 00 A5 A5
+I2C1 RX complete addr7=0x42 bytes=20
+61 10 00 01 02 03 04 05
+06 07 08 09 0A 0B 0C 0D
+0E 0F E9 A5
+</code></pre>
+<ul>
+<li>上例為兩筆獨立命令的格式，資料以 HEX 顯示，標頭列出 port、方向、7-bit 位址與 byte count。</li>
+<li>ISR 只保存有界快照；前景列印 HEX，不在 ISR printf，也不逐 byte 印出尚未收完的 RX。</li>
+<li>部分／中止的 RX 只回報狀態及計數。完整 raw RX 即使後續 STOP／checksum 失敗，仍可顯示資料，不能以 <code>RX complete</code> 取代最終結果判斷。</li>
+<li>每 port 可保存 4 筆快照，與會合併的狀態事件分開；後續 write 不改寫先前 TX／RX 紀錄。</li>
+<li>佇列滿時顯示 <code>I2Cn LOG dropped=N records</code>；計數飽和標示 <code>&gt;=255</code>。不為印齊 LOG 阻塞 I2C 或重送交易。</li>
+<li>每筆最多保存 37 bytes，涵蓋全部 master API 與 2／16-byte slave 範例。超長 slave read 結束後會標示 <code>captured=37 TRUNCATED</code>；總長超過 byte 計數範圍時標示 <code>bytes&gt;=255</code>。</li>
+<li>命令仍不排隊；LOG 佇列只保存診斷快照。持續流量可能超過 UART 輸出速率，列印也會增加前景及 ADC 的延遲。</li>
+<li><code>I2C1_Master_GetLog()</code>／<code>I2C0_Slave_GetLog()</code> 為前景取出入口；<code>GetLogDropped()</code> 取出並清除丟失計數。共用格式器位於 <code>i2c_log.c/.h</code>。</li>
+</ul>
+<h2 id="adc連續取樣vdd-與電壓">ADC：連續取樣、VDD 與電壓</h2>
+<ul>
+<li>
+<p>ML51PC EVB 的七路逐路接 VDD 節錄見 <a href="../README.md#ml51pc-evb-adc-vdd">README 的 ADC VDD 測試表</a>。各列來自不同 frame，接 VDD 時為滿刻度測試，不能取代 GND／已知電壓精度比對。</p>
+</li>
+<li>
+<p>該擷取也包含無效參考電壓區段；只有 <code>status=1、valid=BF</code> 的完整 frame 納入表格。P2.0／CH5 節錄伴隨其他通道升高，通道隔離仍需控制其餘輸入後比對。</p>
+</li>
+<li>
+<p>預期類比輸入為 0～1.8 V；ADC 供電與參考電壓規範為 2.5～5.5 V，不能以數位核心最低供電 1.8 V 代替 ADC 規範。</p>
+</li>
+<li>
+<p>Pin 11 VREF 直接接 MCU VDD，band-gap 結果推算為 <code>vdd_mv</code>。程式停用內部 VREF 輸出。</p>
+</li>
+</ul>
+<p>一般 PDMA channel 沒有 ADC request source。本範例使用 ADC 自帶的 continuous-conversion DMA，由 ADC interrupt 11 通知一批完成；前景程式再切換通道。</p>
+<ol>
+<li>開機使用 BSP <code>READ_BANDGAP()</code> 讀取 UID <code>0C/0D</code> 的出廠校正碼，校正條件為 3072 mV。碼值為 0／4095 時停止掃描，不套用固定典型值。</li>
+<li>只在 ADC 上電或錯誤恢復後等 2 個 nominal 1 ms ticks，超過原廠至少 20 µs 的 enable-to-ready 時間。</li>
+<li>保持 ADC 啟用，先量 band-gap，再量啟用的外部通道。<code>DEMO_ADC_FRAME_MS=0</code> 讓下一輪立即開始，無固定 frame 間隔或逐路 tick 等待。</li>
+<li>每批取 6 筆、捨棄前 2 筆；其餘 4 筆去掉一個最大值與一個最小值，對中間 2 筆取平均。</li>
+<li>以同輪 band-gap 換算 VDD 與各路 mV。預設 <code>DEMO_ADC_IIR_SHIFT=0</code>，<code>filtered_mv[]</code> 等於當輪 <code>millivolts[]</code>。</li>
+</ol>
+<pre><code class="language-text">VDD_mV = round(factory_bandgap_code × 3072 / measured_bandgap_code)
+input_mV = round(channel_code × VDD_mV / 4095)
+</code></pre>
+<p>DMA 使用 9-byte XRAM buffer，包含 6 個高 8-bit bytes 與 3 個 low-nibble pairs。批次完成後 ADC 保持上電，ADCF 旗標維持為 1，阻止下一次轉換；前景處理完 buffer 才清旗標並重新觸發。中斷內不做 printf 或除法運算。</p>
+<table>
+<thead>
+<tr>
+<th>設定／結果</th>
+<th>意義</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DEMO_ADC_SAMPLE_DIVIDER=5</code></td>
+<td>Acquisition clock 為 24 MHz／32＝750 kHz，低於 TRM 的 1 MHz 上限；超限會編譯失敗</td>
+</tr>
+<tr>
+<td><code>DEMO_ADC_ACQUISITION=0</code></td>
+<td>最短 acquisition time，須確認輸入阻抗、板上 RC 與切換穩定時間</td>
+</tr>
+<tr>
+<td><code>DEMO_ADC_FRAME_MS=0</code></td>
+<td>前景連續掃描；可設 1～255 ms 排程間隔</td>
+</tr>
+<tr>
+<td><code>DEMO_ADC_IIR_SHIFT=0</code></td>
+<td>無 IIR 延遲；設為 2 可啟用 1/4 IIR</td>
+</tr>
+<tr>
+<td><code>vdd_mv</code></td>
+<td>由 band-gap 與出廠校正碼推算的 MCU VDD</td>
+</tr>
+<tr>
+<td><code>raw[]</code></td>
+<td>去極值平均後的 ADC 碼</td>
+</tr>
+<tr>
+<td><code>millivolts[]</code></td>
+<td>尚未加入 IIR 的本輪電壓</td>
+</tr>
+<tr>
+<td><code>filtered_mv[]</code></td>
+<td>在電壓域套用 IIR 的結果</td>
+</tr>
+<tr>
+<td><code>sequence</code></td>
+<td>完整成功 frame 的流水號</td>
+</tr>
+<tr>
+<td><code>valid_mask</code></td>
+<td>本輪可使用的通道；EVB 為 BF，Custom 為 FF</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>
+<p>EVB 的 ADC LOG 開機關閉，按 a 切換，預設間隔 100 ms。Polling UART 列印期間會暫停前景掃描；8 路模式沒有此開銷。</p>
+</li>
+<li>
+<p>ADC 批次逾時為 20 ticks；VDD 估算值超出 2500～5500 mV 時拒絕該輪。錯誤清除 <code>valid_mask</code>，保留上一筆數值供診斷，直到完整新 frame 成功。</p>
+</li>
+<li>
+<p>讀值需同時檢查 <code>status=ADC_MONITOR_OK</code> 與對應的 <code>valid_mask</code> 位元。</p>
+</li>
+<li>
+<p><code>saturated_mask</code>：保留樣本中曾出現 full-scale，該路不能當作準確電壓估計。</p>
+</li>
+<li>
+<p><code>over_range_mask</code>：本輪電壓超過預期 1800 mV；數值不裁切，也不是硬體過壓保護。</p>
+</li>
+<li>
+<p>各路與 band-gap 不是同時取樣，VDD 應在一輪內足夠穩定。</p>
+</li>
+<li>
+<p>單次轉換、每通道批次與整輪耗時，見下節「ADC LOG、轉換時間與輸出週期」。</p>
+</li>
+</ul>
+<h2 id="adc-log轉換時間與輸出週期">ADC LOG、轉換時間與輸出週期</h2>
+<ul>
+<li>UART0 LOG／console：TXD=P3.1／pin 9，RXD=P3.0／pin 10，終端機設為 115200、8N1。</li>
+<li>開機 ADC LOG 為 OFF；按一次 <code>a</code>／<code>A</code> 開啟，再按一次關閉。只控制 ADC 顯示，取樣及 I2C LOG 持續運作。</li>
+<li><code>DEMO_ADC_LOG_INTERVAL_MS=100</code> 設定 nominal 100 ms 的開始到開始間隔；第一筆可立即輸出，成功資料須有新 sequence。錯誤印摘要與可用 BG 診斷，同樣限速。</li>
+<li>ADC 顯示讓位給進行中的 I2C1 範例；延遲／超時不補印積欠紀錄，狀態變化不繞過限速。</li>
+<li>位址命令改為 <code>d42</code>（兩位 HEX，08～77，閒置時設定），避免與 ADC 開關衝突。</li>
+<li><code>z</code>／<code>Z</code>：讀到按鍵後直接軟體 reset MCU，從 APROM 重新啟動；忙碌中或輸入半個位址時也接受。不等 UART／I2C 完成，不補送原交易。重新出現開機選單後，ADC LOG 為 OFF、I2C1 位址回預設 <code>0x42</code>。外部 device 不會跟著 reset，原 write 結果可能未知。</li>
+<li><code>DEMO_ADC8_ENABLE=1</code> 排除全部 UART／printf／LOG，沒有終端機切換命令。</li>
+</ul>
+<p>每個逗號分隔的 token 都包含通道前綴，逗號旁不加空白。EVB 7 路共 21 個獨立 key，例如 CH0.raw、CH0.mV、CH1.mV；接收端不需另做 CH 分組，也不會共用同一個 mV key。</p>
+<p>格式示例（示意值，電壓單位 mV）：</p>
+<pre><code class="language-text">ADC seq=42 status=1 valid=BF BGcal=1536 BG=1536 VDD=3072mV sat=00 over=00
+CH0.raw=1200,CH0.mV=900,CH0.filtered_mV=900
+CH1.raw=2400,CH1.mV=1800,CH1.filtered_mV=1800
+CH2.raw=0,CH2.mV=0,CH2.filtered_mV=0
+CH3.raw=0,CH3.mV=0,CH3.filtered_mV=0
+CH4.raw=0,CH4.mV=0,CH4.filtered_mV=0
+CH5.raw=0,CH5.mV=0,CH5.filtered_mV=0
+CH7.raw=0,CH7.mV=0,CH7.filtered_mV=0
+</code></pre>
+<ul>
+<li>
+<p>摘要包含流水號、狀態、有效通道 mask、出廠／量測 band-gap、VDD、飽和與超範圍 mask；mask 為 HEX。</p>
+</li>
+<li>
+<p>status 0～5 依序為 STARTING、OK、CAL_INVALID、REFERENCE_INVALID、TIMEOUT、DMA_ERROR；錯誤時不輸出舊通道值作為本輪結果。</p>
+</li>
+<li>
+<p><code>CHn.raw</code> 為去極值平均後的 ADC 碼；<code>CHn.mV</code> 為本輪電壓；<code>CHn.filtered_mV</code> 為 IIR 後電壓。預設 IIR bypass，兩個電壓相同；CH6 留給 UART TX。</p>
+</li>
+<li>
+<p>status OK 與 valid_mask 只表示本輪通過韌體檢查，不偵測輸入是否浮接，也不證明電壓精度；通道驗證須使用 GND 與已知電壓。</p>
+</li>
+</ul>
+<h3 id="band-gap-無效時的診斷">Band-gap 無效時的診斷</h3>
+<p><code>status=3</code> 是 REFERENCE_INVALID，<code>valid=00</code> 表示沒有本輪有效電壓；<code>BG=4095</code> 為 band-gap 讀值滿刻度。此時 <code>VDD=0</code> 表示尚未取得有效估值；若先前成功過，VDD 可能保留上一次值，不能當作目前實測供電。</p>
+<p>故障時會額外列出該輪 band-gap 批次的暫存器快照，例如：</p>
+<pre><code class="language-text">ADC BG diag reg=4095 dma_last=4095 agree=1 base=2CB C0=88 C1=11 C2=00 SR=53 VRF=00
+</code></pre>
+<ul>
+<li><code>reg</code>：最後一次 BG conversion 的 ADCRH／ADCRL 原始值；<code>dma_last</code>：同一筆在 DMA buffer 的解碼值。它們不是去極值後的 <code>BG</code> 平均值。</li>
+<li><code>agree=1</code>：最後一筆相同；若兩者都是 4095，優先核對板上 VREF／VDD 及類比供電。相同不代表整個 buffer 或電壓量測已驗證。</li>
+<li><code>agree=0</code>：最後一筆不一致，應核對 DMA base、XRAM、資料排列及實際韌體版本。</li>
+<li><code>base</code> 是 ADCBAH／ADCBAL 的實際設定值，須對照該版本 map 的 <code>dma_buffer</code>；範例的 2CB 不是固定配置。</li>
+<li><code>C0/C1/C2/SR</code> 對應 ADCCON0／ADCCON1／ADCCON2／ADCSR；<code>VRF</code> 為 VRFCON。BG 的 mux 應為 C0 低四位 8，CONT＋ADCEN 為 C1=11；SR bit0 為 FDONE。</li>
+<li><code>VRF=00</code> 只表示停用內部 VREF 輸出，使用外部 pin 11；它不能證明 pin 11 已有正確電壓。EVB 也需確認 VREF 實際接至 MCU VDD。</li>
+<li>出現滿刻度時，先量 pin 11 VREF 對 GND 與 MCU VDD 的實際電壓。若 VREF 正確且原始 ADC 仍滿刻度，保留上述暫存器及量測資料繼續核對。</li>
+<li>沒有完成本輪 BG 批次時不列舊診斷。快照由前景保存／輸出，維持同一 LOG 限速；不啟用內部 VREF，也不放寬 2.5～5.5 V 或滿刻度檢查。</li>
+<li>故障摘要加診斷最長 162 字元，115200／8N1 約 14.063 ms；低於正常 7 路 LOG 的 407 字元預算。</li>
+</ul>
+<h3 id="adc-硬體轉換時間">ADC 硬體轉換時間</h3>
+<p>依 <a href="https://www.nuvoton.com/export/resource-files/TRM_ML51_ML54_ML56_Series_EN_Rev2.02.pdf#page=552">TRM Rev 2.02 §6.13.4，ADC Conversion Timing，p.552</a> 取樣加編碼公式，以現行設定計算：</p>
+<pre><code class="language-text">Fsample = 24 MHz / 2^5 = 750 kHz
+Tsample = (4 × ADCAQT + 10) / Fsample
+Tencode = 1 / 500 kHz = 2 µs
+Tconvert = 10 / 750 kHz + 2 µs = 15.333 µs  (ADCAQT=0)
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>範圍</th>
+<th>現行流程／轉換次數</th>
+<th>純 ADC 時間估算</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>單次 conversion</td>
+<td>1 次原始 12-bit 轉換</td>
+<td>15.333 µs</td>
+</tr>
+<tr>
+<td>一路 channel／一次 band-gap 批次</td>
+<td>6 次；丟前 2 次，保留 4 次再去最大／最小、平均 2 次</td>
+<td>92 µs</td>
+</tr>
+<tr>
+<td>EVB 全部外部通道</td>
+<td>7 路 × 6＝42 次</td>
+<td>644 µs</td>
+</tr>
+<tr>
+<td>EVB 完整一輪，含 band-gap</td>
+<td>(7＋1) × 6＝48 次</td>
+<td>736 µs＝0.736 ms</td>
+</tr>
+<tr>
+<td>Custom 全部外部通道</td>
+<td>8 路 × 6＝48 次</td>
+<td>736 µs</td>
+</tr>
+<tr>
+<td>Custom 完整一輪，含 band-gap</td>
+<td>(8＋1) × 6＝54 次</td>
+<td>828 µs＝0.828 ms</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>band-gap 每輪取一批，採相同 6 次流程；不是每一路外部通道都再取 band-gap。</li>
+<li>初次啟用／錯誤恢復另等 2 個 nominal ms；穩態不逐通道加此延遲。</li>
+<li>以上只含 ADC 轉換；通道設定、DMA／ISR、解碼、除法、濾波、主迴圈與 UART 均另計，並非實測 frame period。</li>
+<li>前景負責處理與重新觸發下一批，不能以 0.736／0.828 ms 宣稱實際更新率；變更 divider、acquisition 或取樣筆數須重算。</li>
+</ul>
+<h3 id="uart-負載與最小間隔">UART 負載與最小間隔</h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>現行格式／條件</th>
+<th>時間</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>摘要</td>
+<td>最長 78 字元，含 CRLF</td>
+<td>約 6.771 ms</td>
+</tr>
+<tr>
+<td>每一路通道列</td>
+<td>最長 47 字元，含 CRLF</td>
+<td>約 4.080 ms</td>
+</tr>
+<tr>
+<td>EVB 完整 LOG</td>
+<td>78＋7 × 47＝407 字元；8N1 每字元 10 bits</td>
+<td>約 35.330 ms</td>
+</tr>
+<tr>
+<td>ADC＋LOG 已知部分</td>
+<td>0.736＋35.330</td>
+<td>約 36.066 ms</td>
+</tr>
+<tr>
+<td>CPU／loop／ISR 規劃預留</td>
+<td>假設 10 ms，非量測值</td>
+<td>合計約 46.066 ms</td>
+</tr>
+<tr>
+<td>設定下限／預設</td>
+<td>下限 50 ms；預設 100 ms</td>
+<td>50 ms 待實板核對；100 ms 約 10 筆／秒</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-text">T_UART = 字元數 × (1 start + 8 data + 1 stop) / baud
+T_period &gt;= T_ADC + T_UART + T_CPU/loop/ISR + T_other_UART + margin
+407 × 10 / 115200 = 35.329861 ms
+</code></pre>
+<ul>
+<li>計算採 nominal 115200；目前設定值為 24 MHz／(16 × 13) ≈115384.6 baud，對應 35.273 ms。HIRC 誤差與字元間軟體空隙另計，35.330 ms 不是整段 printf 實測時間。</li>
+<li><code>putchar</code> 不額外插入 CR；每個 <code>\r\n</code> 已計為 2 字元。格式化與傳送可能重疊或形成空隙；C51 CPU／loop WCET 尚未量測。</li>
+<li>編譯期拒絕低於 50 ms 或高於 65535 ms 的設定。50 ms 是依目前字串與假設 CPU 預算訂出的工程下限，並非已驗證最短安全週期；100 ms 也不是滿載 deadline 保證。</li>
+<li>100 ms 時，ADC LOG 約占 35.3% UART 容量；I2C HEX、交易結果與選單等字串另加。例如另有 80 字元，純傳輸再增約 6.944 ms。</li>
+<li>確認實際最小週期須在板上量測完整 ADC frame、ADC printf 與其餘 loop／ISR 的最差耗時，再加餘裕。LOG 關閉時持續掃描。</li>
+</ul>
+<h2 id="adc-濾波選擇與實板比對">ADC 濾波選擇與實板比對</h2>
+<p>預設使用短批次去極值平均，不加入 IIR 延遲。若實測雜訊偏大，可增加保留樣本數（最多 16 筆）或啟用 1/4 IIR；後者約需 8 個成功 frame 到達階躍的 90%。尖峰密集時可比較 median-of-5 的效果與取樣／排序成本。</p>
+<p>平均可以降低隨機雜訊，但不保證增加有效位元，也不能取代類比抗混疊濾波。短時間批次平均不保證消除 50／60 Hz 干擾。</p>
+<ol>
+<li>先以電表量 VREF／VDD，比對 <code>vdd_mv</code>，確認接線與校正碼有效。</li>
+<li>逐路輸入已知的 0、900、1800 mV，分別比較 <code>millivolts[]</code> 與 <code>filtered_mv[]</code>。</li>
+<li>相鄰通道施加不同電壓，觀察通道切換串擾與高阻抗訊號的穩定時間。</li>
+<li>施加電壓階躍，確認濾波延遲符合用途；濾波前後讀值均保留以供比較。</li>
+<li>同時進行 I2C 操作，確認 ADC frame 有持續更新，並核對實際時序與雜訊。</li>
+</ol>
+<h2 id="錯誤與恢復">錯誤與恢復</h2>
+<table>
+<thead>
+<tr>
+<th>結果</th>
+<th>意義與處理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ADDRESS_NACK</td>
+<td>位址沒有獲得 ACK；核對 7-bit 位址、角色、接線與供電</td>
+</tr>
+<tr>
+<td>DATA_NACK</td>
+<td>部分資料可能已生效；先核對對端狀態</td>
+</tr>
+<tr>
+<td>BUS_NOT_IDLE</td>
+<td>該階段未啟動；封包的 query write 可能已完成，核對 SCL／SDA 與 TX ACK 計數</td>
+</tr>
+<tr>
+<td>TIMEOUT / STOP_TIMEOUT</td>
+<td>本機停止等待並重新啟用自己的 controller，遠端結果不明</td>
+</tr>
+<tr>
+<td>BUS_ERROR / ARBITRATION_LOST</td>
+<td>不假定 write 未生效；仲裁失敗不對其他 master 發 STOP</td>
+</tr>
+<tr>
+<td>FRAME_ERROR</td>
+<td>回應 register、長度或尾碼不符；query write 可能已生效</td>
+</tr>
+<tr>
+<td>CHECKSUM_ERROR</td>
+<td>已啟用 RX checksum 檢查且驗證失敗；不自動重送</td>
+</tr>
+</tbody>
+</table>
+<p>回覆遺失、timeout 或 controller 重新啟用不能證明遠端 write 沒有執行。Recovery 與原交易結果分開回報，恢復 READY 後仍需確認對端狀態，再決定下一筆交易。</p>
+<h2 id="bus-hang-recovery">Bus hang recovery</h2>
+<ul>
+<li>I2C 連線時機由外部測試決定，程式不以閒置電位判定 device 是否接上，也不做開機／定期探測。未接線可保持運行；開始交易前先完成接線、共地與上拉。READY 只表示本機可用，不代表遠端存在。</li>
+<li>Raw 提交時線路不空閒會回傳 BUS_NOT_IDLE，不發 START 或因此啟動 recovery；封包 query write 已完成的部分仍可能生效。</li>
+</ul>
+<p>恢復使用前景狀態機，Timer0 提供 nominal 1 ms ticks；ISR 不等待線路、不列印 LOG。ADC 與另一個 I2C port 的 service 照常執行。</p>
+<table>
+<thead>
+<tr>
+<th>Port／觸發</th>
+<th>行為與退出條件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>I2C1 transfer 250 ticks 或 STOP 20 ticks 逾時、bus／protocol error</td>
+<td>結束原交易、釋放並重啟本機；失敗結果及 ACK／RX 計數保留</td>
+</tr>
+<tr>
+<td>I2C1 開機／閒置／尚未接線</td>
+<td>不探測、不發起交易，也不因 idle low 自動 recovery</td>
+</tr>
+<tr>
+<td>I2C1 SDA 低，SCL 能上升</td>
+<td>最多 9 個 open-drain clear clocks；SDA 釋放後另外產生 STOP，還原 mux／clock 設定</td>
+</tr>
+<tr>
+<td>I2C1 SCL 持續低，或 9 clocks 後 SDA 未釋放</td>
+<td>有界退出、回報 held-line，保持本機釋放；不反覆 clear</td>
+</tr>
+<tr>
+<td>I2C0 addressed 後 250 ticks 無 byte／結束事件</td>
+<td>停用本機、丟棄未完成 RX／TX，保留已提交 echo；空閒後恢復 <code>0x50</code> 位址與 ACK</td>
+</tr>
+<tr>
+<td>I2C0 bus error／異常狀態</td>
+<td>ISR 清旗標並釋放本機，前景等待 idle 後重新啟用；不產生 clocks</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Slave watchdog 追蹤 byte／結束事件的進展；每個有效事件會重新計時，不是以整筆交易長度判定。尚未 addressed 的外部 bus hold 不會阻塞 MCU；前端 master 負責 clear。</li>
+<li>I2C1 預設 <code>DEMO_I2C1_SINGLE_MASTER=1</code>，對應目前 ML51 對多個 device 的拓樸。設為 <code>0</code> 時，交易故障／手動 recovery 不產生 GPIO clocks，只重置本機並被動等待。兩種設定皆無 idle-low 自動恢復。</li>
+<li>發生 arbitration lost 後，同次初始化期間禁止 GPIO clear；不對另一個 master 送 STOP，原結果維持 <code>ARBITRATION_LOST</code>。</li>
+<li>Master clear 最多 100 ticks，SCL 高／低各等 2 ticks並確認實際線路；<code>clear_clocks</code> 不含 STOP 準備的 edge。Timer／IRQ 在交易中失效會結束等待，不繼續保留 BUSY；恢復中失去 tick 會釋放 GPIO。</li>
+<li>Slave 釋放後最多等待 100 ticks才回報 held-line，後續只被動監看；兩條線連續 high 2 ticks 後自動重新啟用本機。</li>
+<li>Master 恢復失敗後也只被動等待 idle，或由新的 <code>r</code>／recovery API 明確要求另一個有界嘗試。沒有自動資料重送。</li>
+</ul>
+<h3 id="api狀態與診斷">API、狀態與診斷</h3>
+<ul>
+<li><code>I2C_Master_RequestRecovery()</code>：封包未完成時回傳 <code>IN_USE</code>；其餘轉交 raw recovery。Raw-only 可用 <code>I2C1_Master_RequestRecovery()</code>。</li>
+<li>Recovery request 返回 <code>BUSY</code> 表示已接受、<code>OK</code> 表示本機立即恢復。恢復完成以 <code>I2C1_Master_RecoveryStatus()</code> 判斷，不能以舊交易的 Status 判斷。</li>
+<li><code>I2C1_Master_RecoveryCount()</code>／<code>RecoveryPulses()</code> 保留恢復次數與當次 clear clock 數；原交易結果、TX ACK 與 RX count 不因恢復成功而改寫。</li>
+<li>Slave 使用 <code>I2C0_Slave_RequestRecovery()</code>、<code>RecoveryStatus()</code>；事件快照包含 recovery／timeout count。手動釋放可中止半筆交易，已提交的 echo 不變。</li>
+<li>前景持續呼叫 <code>I2C_Master_Service()</code> 與 <code>I2C0_Slave_Service()</code>；Timer0 每 tick 呼叫對應 <code>Tick1ms()</code>。ADC8 模式也會執行，沒有 UART 依賴。</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Bus status</th>
+<th>意義</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>0 READY</code></td>
+<td>本機已啟用；master 提交仍檢查實際線路</td>
+</tr>
+<tr>
+<td><code>1 RECOVERING</code></td>
+<td>Master 正在有界 clear</td>
+</tr>
+<tr>
+<td><code>2 WAIT_IDLE</code></td>
+<td>本機已釋放，等待空閒</td>
+</tr>
+<tr>
+<td><code>3 SCL_HELD</code></td>
+<td>SCL 持續被拉低</td>
+</tr>
+<tr>
+<td><code>4 SDA_HELD</code></td>
+<td>SDA 未能釋放</td>
+</tr>
+<tr>
+<td><code>5 RECOVERY_TIMEOUT</code></td>
+<td>Master 恢復期限／tick 條件不成立，已退出並釋放</td>
+</tr>
+</tbody>
+</table>
+<p>Timeout 是本範例的應用政策，實際時間受中斷／前景延遲影響，並非 I²C 規範的通用時限。外部永久拉低 SCL／SDA 時，軟體無法保證恢復；device RESET／power cycle 需依實際電路處理。<a href="https://www.nxp.com/docs/en/user-guide/UM10204.pdf">NXP UM10204 §3.1.16</a></p>
+<h3 id="實板故障測試">實板故障測試</h3>
+<ol>
+<li>以可控 open-drain 治具模擬 SDA hold，觀察 clear clocks、STOP 與釋放；持續不釋放時核對 held-line 與停止嘗試。</li>
+<li>模擬 SCL hold 超過恢復期限，確認本機不強推 high、狀態可讀且 ADC sequence 持續更新。</li>
+<li>用可控制 STOP／時鐘的 master 中止 slave 半筆 RX／TX；確認 watchdog、舊 echo 保留、idle 後新 START 可工作。</li>
+<li>核對復原後的 mux、100 kHz 時序、clock stretching 與所有 ADC／I2C 並行行為；復原不是原 write 未生效的證據。</li>
+</ol>
+<h2 id="程式結構">程式結構</h2>
+<p>應用程式位於 <code>SampleCode/Template/Project/</code>，模組用途見 <a href="../README.md#%E7%A8%8B%E5%BC%8F%E6%AA%94%E6%A1%88">README 程式檔案</a>。</p>
+<p>BSP 與 startup 保留於 <code>Library/</code>。</p>
+</body></html>

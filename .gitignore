@@ -1,0 +1,97 @@
+/docs/internal/
+/github_push.bat
+*.obj
+*.OBJ
+*.lst
+*.LST
+*.ls1
+*.src
+*.SRC
+*.crf
+*.dep
+*.d
+*.lnp
+*.bak
+*.uvguix.*
+*.uvgui.*
+*.uvopt
+*.uvoptx
+*.uvproj.bak
+*.build_log.htm
+# Visual Studio and compiler intermediates
+.vs/
+*.user
+*.suo
+*.VC.db
+*.VC.VC.opendb
+*.obj
+*.pch
+*.idb
+*.pdb
+*.ilk
+*.res
+*.iobj
+*.ipdb
+*.tlog
+*.lastbuildstate
+
+# Reproducible build subdirectories
+**/build/obj/
+**/build/tests/
+**/build/verify/
+**/build/verify_obj/
+**/build/CMakeFiles/
+**/build/x64/
+**/build/*.exp
+**/build/*.lib
+
+# Do not ignore the whole build directory here. Projects may intentionally
+# version or package EXE, INI, DLL, firmware image, or other delivery files.
+# Merge into the project's .gitignore after reviewing actual content/paths.
+# These are local engineering records, not public user guides or source tests.
+# Already tracked files/history need separate review; ignore alone is insufficient.
+/AGENTS.md
+/AGENTS_for_Codex.md
+/CLAUDE.md
+/WORKSPACE_RULES.md
+/HANDOFF.md
+/CODEX_HANDOFF.md
+/SELF_CHECK.md
+/MANUAL_CLEANUP.md
+/PROJECT_README_TEMPLATE.md
+/.codex/
+/.claude/
+/github_push.local.psd1
+
+# Dedicated internal records and generated verification payloads.
+/docs/internal/
+/docs/development/
+/artifacts/audits/
+/artifacts/tests/
+/.verify/
+
+# Live environment values stay local. Only a reviewed example is publishable.
+/.env*
+!/.env.example
+
+# Classify SPEC.md and additional logs/captures/data by purpose before upload.
+# Local board UART capture supplied for diagnosis; preserve on disk.
+/20261209_143206.log
+/20261209_153406.log
+/20261209_164305.log
+/20261209_164334.log
+/pico_hid_log.log
+/pico_hid_log2.log
+/pico_hid_log3.log
+/mcu.log
+# Preserve README/user/architecture/protocol guides, LICENSE/NOTICE, meaningful
+# tests/fixtures source and required runtime assets. Do not ignore all *.md,
+# docs/, tests/ or build/. Merge compiler intermediates separately.
+
+# Local Keil build products, debugger state and unused BSP binary packages.
+**/KEIL/Output/
+**/KEIL/LST/
+**/KEIL/lst/
+Nu_Link_8051_Driver.ini
+/Library/TKlib/*.LIB
+/Library/StdDriver/lib/*.LIB

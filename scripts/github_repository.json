@@ -1,0 +1,18 @@
+{
+  "publication_enabled": true,
+  "repository": "released/ML51_ADC_I2C0_Slave_I2C1_Master",
+  "visibility": "PUBLIC",
+  "branch": "main",
+  "readme_title": "ML51 ADC DMA / I2C0 Slave / I2C1 Master",
+  "identity_files": [
+    "README.md",
+    "README.en.md",
+    "SampleCode/Template/Project/KEIL/Project_temp.uvproj"
+  ],
+  "delivery_files": [
+    "docs/PROJECT_GUIDE.html",
+    "docs/PROJECT_GUIDE.pdf"
+  ],
+  "review_rules_sha256": "6e893aa33c4acd5ece5d7b31eab167984702ea23aa38a6e19a74fd084a166359",
+  "image": "SampleCode/Template/Project/KEIL/Output/ML51_ADC_I2C_Demo.hex"
+}
